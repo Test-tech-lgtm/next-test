@@ -64,11 +64,10 @@ impl ModuleCssAsset {
 impl Module for ModuleCssAsset {
     #[turbo_tasks::function]
     async fn ident(&self) -> Result<Vc<AssetIdent>> {
-        Ok(self
-            .source
-            .ident()
-            .with_modifier(rcstr!("css module"))
-            .with_layer(self.asset_context.into_trait_ref().await?.layer()))
+        let mut ident = self.source.ident().owned().await?;
+        ident.add_modifier(rcstr!("css module"));
+        ident.layer = Some(self.asset_context.into_trait_ref().await?.layer());
+        Ok(ident.cell())
     }
 
     #[turbo_tasks::function]
@@ -270,8 +269,8 @@ impl EcmascriptChunkPlaceable for ModuleCssAsset {
 #[turbo_tasks::value_impl]
 impl ResolveOrigin for ModuleCssAsset {
     #[turbo_tasks::function]
-    fn origin_path(&self) -> Vc<FileSystemPath> {
-        self.source.ident().path()
+    async fn origin_path(&self) -> Result<Vc<FileSystemPath>> {
+        Ok(self.source.ident().path().await?.cell())
     }
 
     #[turbo_tasks::function]
@@ -460,8 +459,8 @@ impl Issue for CssModuleComposesIssue {
     }
 
     #[turbo_tasks::function]
-    fn file_path(&self) -> Vc<FileSystemPath> {
-        self.source.file_path()
+    async fn file_path(&self) -> Result<Vc<FileSystemPath>> {
+        Ok(self.source.file_path().await?.cell())
     }
 
     #[turbo_tasks::function]

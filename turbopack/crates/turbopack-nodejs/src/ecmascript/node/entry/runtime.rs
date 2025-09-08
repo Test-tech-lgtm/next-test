@@ -101,7 +101,8 @@ impl EcmascriptBuildNodeRuntimeChunk {
                 .root()
                 .await?
                 .join("runtime.js")?,
-        ))
+        )
+        .cell())
     }
 
     #[turbo_tasks::function]

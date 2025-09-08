@@ -5,9 +5,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use turbo_rcstr::RcStr;
-use turbo_tasks::{
-    NonLocalValue, ReadRef, ResolvedVc, TaskInput, ValueToString, Vc, trace::TraceRawVcs,
-};
+use turbo_tasks::{NonLocalValue, ResolvedVc, TaskInput, ValueToString, Vc, trace::TraceRawVcs};
 use turbo_tasks_fs::FileSystemPath;
 use turbo_tasks_hash::{DeterministicHash, Xxh3Hash64Hasher, encode_hex, hash_xxh3_hash64};
 
@@ -59,7 +57,7 @@ impl Layer {
     }
 }
 
-#[turbo_tasks::value]
+#[turbo_tasks::value(shared)]
 #[derive(Clone, Debug, Hash, TaskInput)]
 pub struct AssetIdent {
     /// The primary path of the asset
@@ -83,10 +81,6 @@ pub struct AssetIdent {
 }
 
 impl AssetIdent {
-    pub fn new(ident: AssetIdent) -> Vc<Self> {
-        AssetIdent::new_inner(ReadRef::new_owned(ident))
-    }
-
     pub fn add_modifier(&mut self, modifier: RcStr) {
         debug_assert!(!modifier.is_empty(), "modifiers cannot be empty.");
         self.modifiers.push(modifier);
@@ -98,31 +92,12 @@ impl AssetIdent {
 
     pub async fn rename_as_ref(&mut self, pattern: &str) -> Result<()> {
         let root = self.path.root().await?;
-        let path = self.path.clone();
-        self.path = root.join(&pattern.replace('*', &path.path))?;
+        self.path = root.join(&pattern.replace('*', &self.path.path))?;
         Ok(())
     }
-}
-
-#[turbo_tasks::value_impl]
-impl AssetIdent {
-    #[turbo_tasks::function]
-    fn new_inner(ident: ReadRef<AssetIdent>) -> Vc<Self> {
-        debug_assert!(
-            ident.query.is_empty() || ident.query.starts_with("?"),
-            "query should be empty or start with a `?`"
-        );
-        debug_assert!(
-            ident.fragment.is_empty() || ident.fragment.starts_with("#"),
-            "query should be empty or start with a `?`"
-        );
-        ReadRef::cell(ident)
-    }
-
     /// Creates an [AssetIdent] from a [FileSystemPath]
-    #[turbo_tasks::function]
-    pub fn from_path(path: FileSystemPath) -> Vc<Self> {
-        Self::new(AssetIdent {
+    pub fn from_path(path: FileSystemPath) -> Self {
+        AssetIdent {
             path,
             query: RcStr::default(),
             fragment: RcStr::default(),
@@ -131,77 +106,16 @@ impl AssetIdent {
             parts: Vec::new(),
             layer: None,
             content_type: None,
-        })
+        }
     }
 
-    #[turbo_tasks::function]
-    pub fn with_query(&self, query: RcStr) -> Vc<Self> {
-        let mut this = self.clone();
-        this.query = query;
-        Self::new(this)
+    pub async fn path(self: Vc<Self>) -> Result<FileSystemPath> {
+        Ok(self.await?.path.clone())
     }
+}
 
-    #[turbo_tasks::function]
-    pub fn with_fragment(&self, fragment: RcStr) -> Vc<Self> {
-        let mut this = self.clone();
-        this.fragment = fragment;
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub fn with_modifier(&self, modifier: RcStr) -> Vc<Self> {
-        let mut this = self.clone();
-        this.add_modifier(modifier);
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub fn with_part(&self, part: ModulePart) -> Vc<Self> {
-        let mut this = self.clone();
-        this.parts.push(part);
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub fn with_path(&self, path: FileSystemPath) -> Vc<Self> {
-        let mut this = self.clone();
-        this.path = path;
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub fn with_layer(&self, layer: Layer) -> Vc<Self> {
-        let mut this = self.clone();
-        this.layer = Some(layer);
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub fn with_content_type(&self, content_type: RcStr) -> Vc<Self> {
-        let mut this = self.clone();
-        this.content_type = Some(content_type);
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub fn with_asset(&self, key: RcStr, asset: ResolvedVc<AssetIdent>) -> Vc<Self> {
-        let mut this = self.clone();
-        this.add_asset(key, asset);
-        Self::new(this)
-    }
-
-    #[turbo_tasks::function]
-    pub async fn rename_as(&self, pattern: RcStr) -> Result<Vc<Self>> {
-        let mut this = self.clone();
-        this.rename_as_ref(&pattern).await?;
-        Ok(Self::new(this))
-    }
-
-    #[turbo_tasks::function]
-    pub fn path(&self) -> Vc<FileSystemPath> {
-        self.path.clone().cell()
-    }
-
+#[turbo_tasks::value_impl]
+impl AssetIdent {
     /// Computes a unique output asset name for the given asset identifier.
     /// TODO(alexkirsz) This is `turbopack-browser` specific, as
     /// `turbopack-nodejs` would use a content hash instead. But for now

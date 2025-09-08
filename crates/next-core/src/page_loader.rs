@@ -145,11 +145,12 @@ impl PageLoaderAsset {
     async fn ident_for_path(&self) -> Result<Vc<AssetIdent>> {
         let rebase_prefix_path = self.rebase_prefix_path.await?;
         let root = rebase_prefix_path.as_ref().unwrap_or(&self.server_root);
-        Ok(AssetIdent::from_path(root.join(&format!(
+        let mut ident = AssetIdent::from_path(root.join(&format!(
             "static/chunks/pages{}",
             get_asset_path_from_pathname(&self.pathname, ".js")
-        ))?)
-        .with_modifier(rcstr!("page loader asset")))
+        ))?);
+        ident.add_modifier(rcstr!("page loader asset"));
+        Ok(ident.cell())
     }
 }
 
@@ -164,7 +165,7 @@ impl OutputAsset for PageLoaderAsset {
             // `static/chunks/pages/page2.js`, so that the dev runtime can request it at a known
             // path.
             // https://github.com/vercel/next.js/blob/84873e00874e096e6c4951dcf070e8219ed414e5/packages/next/src/client/route-loader.ts#L256-L271
-            Ok(ident.path())
+            Ok(ident.path().await?.cell())
         } else {
             Ok(this
                 .chunking_context

@@ -34,7 +34,8 @@ async fn hmr_entry_point_base_ident() -> Result<Vc<AssetIdent>> {
             .root()
             .await?
             .join("hmr-entry.js")?,
-    ))
+    )
+    .cell())
 }
 
 #[turbo_tasks::value(shared)]
@@ -57,8 +58,10 @@ impl HmrEntryModule {
 #[turbo_tasks::value_impl]
 impl Module for HmrEntryModule {
     #[turbo_tasks::function]
-    fn ident(&self) -> Vc<AssetIdent> {
-        hmr_entry_point_base_ident().with_asset(rcstr!("ENTRY"), *self.ident)
+    async fn ident(&self) -> Result<Vc<AssetIdent>> {
+        let mut ident = hmr_entry_point_base_ident().owned().await?;
+        ident.add_asset(rcstr!("ENTRY"), self.ident);
+        Ok(ident.cell())
     }
 
     #[turbo_tasks::function]
